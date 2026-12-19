@@ -46,7 +46,7 @@ class _FilterHomeState extends State<FilterHome> {
   final Set<String> operations = {'+', '-'};
   Difficulty difficulty = Difficulty.easy;
   String playerName = 'بازیکن';
-  int lives = 3, score = 0, bestScore = 0, totalScore = 0;
+  int lives = 3, gameLives = 3, score = 0, bestScore = 0, totalScore = 0;
   int games = 0, totalCorrect = 0, totalWrong = 0, streak = 0, bestStreak = 0;
   int timeLeft = 20, questionNo = 0, correct = 0, wrong = 0;
   Question? question;
@@ -74,6 +74,7 @@ class _FilterHomeState extends State<FilterHome> {
     bestStreak = p.getInt('bestStreak') ?? 0;
     lastRecharge = DateTime.fromMillisecondsSinceEpoch(p.getInt('lastRecharge') ?? DateTime.now().millisecondsSinceEpoch);
     applyRecharge();
+    await saveData();
     if (mounted) setState(() => loaded = true);
   }
 
@@ -133,9 +134,9 @@ class _FilterHomeState extends State<FilterHome> {
 
   void startGame() {
     applyRecharge();
-    if (lives <= 0) { setState(() {}); return; }
+    if (lives < rechargeAmount) { setState(() {}); return; }
     timer?.cancel();
-    setState(() { score = 0; correct = 0; wrong = 0; streak = 0; questionNo = 0; playing = true; finished = false; });
+    setState(() { gameLives = rechargeAmount; score = 0; correct = 0; wrong = 0; streak = 0; questionNo = 0; playing = true; finished = false; });
     nextQuestion();
   }
   void nextQuestion() {
@@ -153,10 +154,10 @@ class _FilterHomeState extends State<FilterHome> {
     setState(() {
       answered = true; selected = value;
       if (ok) { correct++; streak++; bestStreak = max(bestStreak, streak); score += 10 + timeLeft; feedback = 'آفرین! پاسخ درست است.'; }
-      else { wrong++; streak = 0; lives = max(0, lives - 1); feedback = value == null ? 'زمان تمام شد! پاسخ درست ${question!.answer} بود.' : 'پاسخ درست ${question!.answer} بود.'; }
+      else { wrong++; streak = 0; lives = max(0, lives - 1); gameLives = max(0, gameLives - 1); feedback = value == null ? 'زمان تمام شد! پاسخ درست ${question!.answer} بود.' : 'پاسخ درست ${question!.answer} بود.'; }
     });
     saveData();
-    if (!ok && lives == 0) endGame();
+    if (!ok && gameLives == 0) endGame();
   }
   Future<void> endGame() async {
     timer?.cancel();
@@ -249,14 +250,14 @@ class _FilterHomeState extends State<FilterHome> {
         ),
       ),
     ),
-    const SizedBox(height: 12), SizedBox(height: 56, child: FilledButton.icon(onPressed: lives > 0 ? startGame : null, icon: const Icon(Icons.play_arrow), label: const Text('شروع بازی'))),
-    if (lives == 0) const Padding(padding: EdgeInsets.all(8), child: Text('شانس‌ها تمام شده‌اند. با شارژ خودکار هر دو ساعت، ۳ شانس اضافه می‌شود.', textAlign: TextAlign.center, style: TextStyle(color: Colors.red))),
+    const SizedBox(height: 12), SizedBox(height: 56, child: FilledButton.icon(onPressed: lives >= rechargeAmount ? startGame : null, icon: const Icon(Icons.play_arrow), label: const Text('شروع بازی'))),
+    if (lives < rechargeAmount) const Padding(padding: EdgeInsets.all(8), child: Text('برای شروع بازی بعدی باید حداقل ۳ شانس داشته باشی. با شارژ خودکار هر دو ساعت، ۳ شانس اضافه می‌شود.', textAlign: TextAlign.center, style: TextStyle(color: Colors.red))),
     const SizedBox(height: 10), Card(child: ListTile(leading: const Icon(Icons.emoji_events_outlined), title: const Text('مسابقات مرحله‌ای'), subtitle: const Text('سه مرحله؛ زمان‌بندی و امتیازدهی'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CompetitionHome())))),
   ]);
 
-  Widget gameView(ColorScheme scheme) => ListView(shrinkWrap: true, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [IconButton(onPressed: () { timer?.cancel(); setState(() { playing = false; }); }, icon: const Icon(Icons.close)), Text('سؤال $questionNo', style: const TextStyle(fontWeight: FontWeight.bold)), Chip(label: Text('$score امتیاز'))]), const SizedBox(height: 12), Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('شانس: '), for (var i = 0; i < 15; i++) Icon(Icons.favorite, size: 17, color: i < lives ? Colors.red : scheme.outlineVariant)]), const SizedBox(height: 12), Row(children: [Expanded(child: stat('درست', '$correct')), Expanded(child: stat('اشتباه', '$wrong')), Expanded(child: stat('زمان', '$timeLeft ث'))]), const SizedBox(height: 18), Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 38), child: Text(question!.text, textAlign: TextAlign.center, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900)))), GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.2, children: question!.options.map((n) => FilledButton.tonal(style: FilledButton.styleFrom(backgroundColor: optionColor(n)), onPressed: answered ? null : () => answerQuestion(n), child: Text('$n', style: const TextStyle(fontSize: 22)))).toList()), const SizedBox(height: 12), if (feedback.isNotEmpty) Text(feedback, textAlign: TextAlign.center), if (answered && playing) FilledButton(onPressed: nextQuestion, child: const Text('سؤال بعدی'))]);
+  Widget gameView(ColorScheme scheme) => ListView(shrinkWrap: true, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [IconButton(onPressed: () { timer?.cancel(); setState(() { playing = false; }); }, icon: const Icon(Icons.close)), Text('سؤال $questionNo', style: const TextStyle(fontWeight: FontWeight.bold)), Chip(label: Text('$score امتیاز'))]), const SizedBox(height: 12), Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('شانس این بازی: '), for (var i = 0; i < rechargeAmount; i++) Icon(Icons.favorite, size: 17, color: i < gameLives ? Colors.red : scheme.outlineVariant)]), const SizedBox(height: 12), Row(children: [Expanded(child: stat('درست', '$correct')), Expanded(child: stat('اشتباه', '$wrong')), Expanded(child: stat('زمان', '$timeLeft ث'))]), const SizedBox(height: 18), Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 38), child: Text(question!.text, textAlign: TextAlign.center, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900)))), GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.2, children: question!.options.map((n) => FilledButton.tonal(style: FilledButton.styleFrom(backgroundColor: optionColor(n)), onPressed: answered ? null : () => answerQuestion(n), child: Text('$n', style: const TextStyle(fontSize: 22)))).toList()), const SizedBox(height: 12), if (feedback.isNotEmpty) Text(feedback, textAlign: TextAlign.center), if (answered && playing) FilledButton(onPressed: nextQuestion, child: const Text('سؤال بعدی'))]);
 
-  Widget resultView(ColorScheme scheme) => Center(child: ListView(shrinkWrap: true, children: [const Icon(Icons.emoji_events, size: 90, color: Color(0xFFFFB300)), const Text('بازی تمام شد', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)), const SizedBox(height: 12), stat('امتیاز این بازی', '$score'), stat('پاسخ صحیح', '$correct'), stat('پاسخ اشتباه', '$wrong'), const SizedBox(height: 16), Text('شانس باقی‌مانده: $lives از $maxLives', textAlign: TextAlign.center), const SizedBox(height: 16), FilledButton(onPressed: lives > 0 ? startGame : null, child: const Text('بازی دوباره')), OutlinedButton(onPressed: () => setState(() => finished = false), child: const Text('صفحه اصلی'))]));
+  Widget resultView(ColorScheme scheme) => Center(child: ListView(shrinkWrap: true, children: [const Icon(Icons.emoji_events, size: 90, color: Color(0xFFFFB300)), const Text('بازی تمام شد', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)), const SizedBox(height: 12), stat('امتیاز این بازی', '$score'), stat('پاسخ صحیح', '$correct'), stat('پاسخ اشتباه', '$wrong'), const SizedBox(height: 16), Text('شانس ذخیره‌شده: $lives از $maxLives', textAlign: TextAlign.center), const SizedBox(height: 16), FilledButton(onPressed: lives > 0 ? startGame : null, child: const Text('بازی دوباره')), OutlinedButton(onPressed: () => setState(() => finished = false), child: const Text('صفحه اصلی'))]));
 
   Widget stat(String label, String value) => Padding(padding: const EdgeInsets.all(6), child: Column(children: [Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20)), Text(label, style: const TextStyle(fontSize: 12))]));
 }
