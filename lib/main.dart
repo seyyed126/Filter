@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'competition.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,7 +64,7 @@ class _FilterHomeState extends State<FilterHome> {
   Future<void> loadData() async {
     final p = await SharedPreferences.getInstance();
     playerName = p.getString('name') ?? 'بازیکن';
-    lives = p.getInt('lives') ?? 3;
+    lives = p.getInt('lives') ?? 15;
     score = 0;
     bestScore = p.getInt('bestScore') ?? 0;
     totalScore = p.getInt('totalScore') ?? 0;
@@ -250,7 +251,7 @@ class _FilterHomeState extends State<FilterHome> {
     ),
     const SizedBox(height: 12), SizedBox(height: 56, child: FilledButton.icon(onPressed: lives > 0 ? startGame : null, icon: const Icon(Icons.play_arrow), label: const Text('شروع بازی'))),
     if (lives == 0) const Padding(padding: EdgeInsets.all(8), child: Text('شانس‌ها تمام شده‌اند. با شارژ خودکار هر دو ساعت، ۳ شانس اضافه می‌شود.', textAlign: TextAlign.center, style: TextStyle(color: Colors.red))),
-    const SizedBox(height: 10), const Card(child: ListTile(leading: Icon(Icons.emoji_events_outlined), title: Text('رقابت آنلاین'), subtitle: Text('پس از اتصال سرور مسابقات فعال می‌شود.'))),
+    const SizedBox(height: 10), Card(child: ListTile(leading: const Icon(Icons.emoji_events_outlined), title: const Text('مسابقات مرحله‌ای'), subtitle: const Text('سه مرحله؛ زمان‌بندی و امتیازدهی'), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CompetitionHome())))),
   ]);
 
   Widget gameView(ColorScheme scheme) => ListView(shrinkWrap: true, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [IconButton(onPressed: () { timer?.cancel(); setState(() { playing = false; }); }, icon: const Icon(Icons.close)), Text('سؤال $questionNo', style: const TextStyle(fontWeight: FontWeight.bold)), Chip(label: Text('$score امتیاز'))]), const SizedBox(height: 12), Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('شانس: '), for (var i = 0; i < 15; i++) Icon(Icons.favorite, size: 17, color: i < lives ? Colors.red : scheme.outlineVariant)]), const SizedBox(height: 12), Row(children: [Expanded(child: stat('درست', '$correct')), Expanded(child: stat('اشتباه', '$wrong')), Expanded(child: stat('زمان', '$timeLeft ث'))]), const SizedBox(height: 18), Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 38), child: Text(question!.text, textAlign: TextAlign.center, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900)))), GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.2, children: question!.options.map((n) => FilledButton.tonal(style: FilledButton.styleFrom(backgroundColor: optionColor(n)), onPressed: answered ? null : () => answerQuestion(n), child: Text('$n', style: const TextStyle(fontSize: 22)))).toList()), const SizedBox(height: 12), if (feedback.isNotEmpty) Text(feedback, textAlign: TextAlign.center), if (answered && playing) FilledButton(onPressed: nextQuestion, child: const Text('سؤال بعدی'))]);
