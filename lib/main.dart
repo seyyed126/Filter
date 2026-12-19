@@ -1,666 +1,191 @@
 import 'dart:async';
 import 'dart:math';
-
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const MathGameApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const FilterApp());
+}
 
-class MathGameApp extends StatelessWidget {
-  const MathGameApp({super.key});
-
+class FilterApp extends StatelessWidget {
+  const FilterApp({super.key});
   @override
-  Widget build(BuildContext context) {
-    const seed = Color(0xFF6750A4);
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'بازی ریاضی',
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: seed),
-      ),
-      home: const Directionality(
-        textDirection: TextDirection.rtl,
-        child: MathGameHome(),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'FILTER',
+    theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6750A4))),
+    home: const Directionality(textDirection: TextDirection.rtl, child: FilterHome()),
+  );
 }
 
 enum Difficulty { easy, medium, hard }
-
-extension DifficultyLabel on Difficulty {
-  String get label => switch (this) {
-        Difficulty.easy => 'آسان',
-        Difficulty.medium => 'متوسط',
-        Difficulty.hard => 'سخت',
-      };
+extension DifficultyText on Difficulty {
+  String get label => switch (this) { Difficulty.easy => 'آسان', Difficulty.medium => 'متوسط', Difficulty.hard => 'سخت' };
 }
 
-class MathQuestion {
-  const MathQuestion({
-    required this.text,
-    required this.answer,
-    required this.options,
-  });
-
+class Question {
+  const Question(this.text, this.answer, this.options);
   final String text;
   final int answer;
   final List<int> options;
 }
 
-class MathGameHome extends StatefulWidget {
-  const MathGameHome({super.key});
-
+class FilterHome extends StatefulWidget {
+  const FilterHome({super.key});
   @override
-  State<MathGameHome> createState() => _MathGameHomeState();
+  State<FilterHome> createState() => _FilterHomeState();
 }
 
-class _MathGameHomeState extends State<MathGameHome> {
-  final Random _random = Random();
-  static const int _questionTime = 20;
-  static const int _totalQuestions = 10;
-
-  Difficulty _difficulty = Difficulty.easy;
-  MathQuestion? _question;
-  Timer? _timer;
-  int _timeLeft = _questionTime;
-  int _score = 0;
-  int _questionNumber = 0;
-  int _correct = 0;
-  int _wrong = 0;
-  bool _started = false;
-  bool _finished = false;
-  bool _answered = false;
-  int? _selectedAnswer;
-  String _feedback = '';
+class _FilterHomeState extends State<FilterHome> {
+  static const int maxLives = 15;
+  static const int rechargeAmount = 3;
+  static const Duration rechargePeriod = Duration(hours: 2);
+  final Random random = Random();
+  final Set<String> operations = {'+', '-'};
+  Difficulty difficulty = Difficulty.easy;
+  String playerName = 'بازیکن';
+  int lives = 3, score = 0, bestScore = 0, totalScore = 0;
+  int games = 0, totalCorrect = 0, totalWrong = 0, streak = 0, bestStreak = 0;
+  int timeLeft = 20, questionNo = 0, correct = 0, wrong = 0;
+  Question? question;
+  Timer? timer;
+  bool loaded = false, playing = false, finished = false, answered = false;
+  int? selected;
+  String feedback = '';
+  DateTime lastRecharge = DateTime.now();
 
   @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
+  void initState() { super.initState(); loadData(); }
+  @override
+  void dispose() { timer?.cancel(); super.dispose(); }
+
+  Future<void> loadData() async {
+    final p = await SharedPreferences.getInstance();
+    playerName = p.getString('name') ?? 'بازیکن';
+    lives = p.getInt('lives') ?? 3;
+    score = 0;
+    bestScore = p.getInt('bestScore') ?? 0;
+    totalScore = p.getInt('totalScore') ?? 0;
+    games = p.getInt('games') ?? 0;
+    totalCorrect = p.getInt('totalCorrect') ?? 0;
+    totalWrong = p.getInt('totalWrong') ?? 0;
+    bestStreak = p.getInt('bestStreak') ?? 0;
+    lastRecharge = DateTime.fromMillisecondsSinceEpoch(p.getInt('lastRecharge') ?? DateTime.now().millisecondsSinceEpoch);
+    applyRecharge();
+    if (mounted) setState(() => loaded = true);
   }
 
-  void _startGame() {
-    _timer?.cancel();
-    setState(() {
-      _score = 0;
-      _correct = 0;
-      _wrong = 0;
-      _questionNumber = 0;
-      _started = true;
-      _finished = false;
-      _answered = false;
-      _feedback = '';
-    });
-    _nextQuestion();
+  Future<void> saveData() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('name', playerName);
+    await p.setInt('lives', lives);
+    await p.setInt('bestScore', bestScore);
+    await p.setInt('totalScore', totalScore);
+    await p.setInt('games', games);
+    await p.setInt('totalCorrect', totalCorrect);
+    await p.setInt('totalWrong', totalWrong);
+    await p.setInt('bestStreak', bestStreak);
+    await p.setInt('lastRecharge', lastRecharge.millisecondsSinceEpoch);
   }
 
-  MathQuestion _createQuestion() {
-    late int a;
-    late int b;
-    late int answer;
-    final operations = _difficulty == Difficulty.easy
-        ? ['+', '-']
-        : _difficulty == Difficulty.medium
-            ? ['+', '-', '×']
-            : ['+', '-', '×', '÷'];
-    final operation = operations[_random.nextInt(operations.length)];
-    final maxNumber = switch (_difficulty) {
-      Difficulty.easy => 10,
-      Difficulty.medium => 25,
-      Difficulty.hard => 50,
-    };
-
-    if (operation == '÷') {
-      b = _random.nextInt(9) + 2;
-      answer = _random.nextInt(12) + 2;
-      a = b * answer;
-    } else {
-      a = _random.nextInt(maxNumber) + 1;
-      b = _random.nextInt(maxNumber) + 1;
-      if (operation == '-' && b > a) {
-        final temp = a;
-        a = b;
-        b = temp;
-      }
-      answer = switch (operation) {
-        '+' => a + b,
-        '-' => a - b,
-        '×' => a * b,
-        _ => a + b,
-      };
+  void applyRecharge() {
+    final now = DateTime.now();
+    if (lives >= maxLives) { lives = maxLives; lastRecharge = now; return; }
+    final periods = now.difference(lastRecharge).inSeconds ~/ rechargePeriod.inSeconds;
+    if (periods > 0) {
+      final added = min(periods * rechargeAmount, maxLives - lives);
+      lives += added;
+      lastRecharge = lives == maxLives ? now : lastRecharge.add(rechargePeriod * periods);
     }
+  }
 
+  Duration get rechargeRemaining {
+    if (lives >= maxLives) return Duration.zero;
+    final elapsed = DateTime.now().difference(lastRecharge);
+    return elapsed >= rechargePeriod ? Duration.zero : rechargePeriod - elapsed;
+  }
+  String get level => totalScore >= 3000 ? 'استاد' : totalScore >= 1500 ? 'حرفه‌ای' : totalScore >= 500 ? 'پیشرفته' : totalScore >= 100 ? 'متوسط' : 'مبتدی';
+
+  Future<void> editName() async {
+    final c = TextEditingController(text: playerName);
+    final value = await showDialog<String>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('نام بازیکن'), content: TextField(controller: c, maxLength: 24, autofocus: true, decoration: const InputDecoration(hintText: 'نام خود را وارد کن')),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')), FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('ذخیره'))],
+    ));
+    c.dispose();
+    if (value != null && value.trim().isNotEmpty) { setState(() => playerName = value.trim()); await saveData(); }
+  }
+
+  Question makeQuestion() {
+    final ops = operations.toList();
+    final op = ops[random.nextInt(ops.length)];
+    final maxN = switch (difficulty) { Difficulty.easy => 10, Difficulty.medium => 25, Difficulty.hard => 50 };
+    late int a, b, answer;
+    if (op == '÷') { b = random.nextInt(9) + 2; answer = random.nextInt(12) + 2; a = b * answer; }
+    else { a = random.nextInt(maxN) + 1; b = random.nextInt(maxN) + 1; if (op == '-' && b > a) { final t = a; a = b; b = t; }
+      answer = switch (op) { '+' => a + b, '-' => a - b, '×' => a * b, _ => 0 }; }
     final choices = <int>{answer};
-    while (choices.length < 4) {
-      final spread = max(5, answer.abs() ~/ 2 + 3);
-      final candidate =
-          max(0, answer + _random.nextInt(spread * 2 + 1) - spread);
-      choices.add(candidate);
-    }
-    final options = choices.toList()..shuffle(_random);
-    return MathQuestion(
-      text: '$a $operation $b = ؟',
-      answer: answer,
-      options: options,
-    );
+    while (choices.length < 4) { final spread = max(5, answer.abs() ~/ 2 + 3); choices.add(max(0, answer + random.nextInt(spread * 2 + 1) - spread)); }
+    return Question('$a $op $b = ؟', answer, choices.toList()..shuffle(random));
   }
 
-  void _nextQuestion() {
-    _timer?.cancel();
-    if (_questionNumber >= _totalQuestions) {
-      _endGame();
-      return;
-    }
+  void startGame() {
+    applyRecharge();
+    if (lives <= 0) { setState(() {}); return; }
+    timer?.cancel();
+    setState(() { score = 0; correct = 0; wrong = 0; streak = 0; questionNo = 0; playing = true; finished = false; });
+    nextQuestion();
+  }
+  void nextQuestion() {
+    timer?.cancel();
+    setState(() { questionNo++; question = makeQuestion(); timeLeft = 20; answered = false; selected = null; feedback = ''; });
+    timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted || answered || !playing) { t.cancel(); return; }
+      if (timeLeft <= 1) { t.cancel(); answerQuestion(null); } else { setState(() => timeLeft--); }
+    });
+  }
+  void answerQuestion(int? value) {
+    if (answered || question == null) return;
+    timer?.cancel();
+    final ok = value == question!.answer;
     setState(() {
-      _questionNumber++;
-      _question = _createQuestion();
-      _timeLeft = _questionTime;
-      _answered = false;
-      _selectedAnswer = null;
-      _feedback = '';
+      answered = true; selected = value;
+      if (ok) { correct++; streak++; bestStreak = max(bestStreak, streak); score += 10 + timeLeft; feedback = 'آفرین! پاسخ درست است.'; }
+      else { wrong++; streak = 0; lives = max(0, lives - 1); feedback = value == null ? 'زمان تمام شد! پاسخ درست ${question!.answer} بود.' : 'پاسخ درست ${question!.answer} بود.'; }
     });
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted || _answered || _finished) {
-        timer.cancel();
-        return;
-      }
-      if (_timeLeft <= 1) {
-        timer.cancel();
-        _answerQuestion(null);
-      } else {
-        setState(() => _timeLeft--);
-      }
-    });
+    saveData();
+    if (!ok && lives == 0) endGame();
   }
-
-  void _answerQuestion(int? answer) {
-    if (_answered || _question == null) return;
-    _timer?.cancel();
-    final isCorrect = answer == _question!.answer;
-    setState(() {
-      _answered = true;
-      _selectedAnswer = answer;
-      if (isCorrect) {
-        _correct++;
-        _score += 10 + _timeLeft;
-        _feedback = 'آفرین! پاسخ درست است.';
-      } else {
-        _wrong++;
-        _feedback = answer == null
-            ? 'زمان تمام شد! پاسخ درست ${_question!.answer} بود.'
-            : 'پاسخ درست ${_question!.answer} بود.';
-      }
-    });
+  Future<void> endGame() async {
+    timer?.cancel();
+    setState(() { playing = false; finished = true; });
+    games++; totalScore += score; totalCorrect += correct; totalWrong += wrong; bestScore = max(bestScore, score);
+    await saveData();
   }
-
-  void _endGame() {
-    _timer?.cancel();
-    setState(() {
-      _finished = true;
-      _started = false;
-    });
-  }
-
-  Color _optionColor(int option) {
-    if (!_answered) {
-      return Theme.of(context).colorScheme.surfaceContainerHighest;
-    }
-    if (option == _question?.answer) return const Color(0xFFD8F3DC);
-    if (option == _selectedAnswer) return const Color(0xFFFFDAD6);
-    return Theme.of(context).colorScheme.surfaceContainerHighest;
-  }
-
-  Color _optionTextColor(int option) {
-    if (_answered && option == _question?.answer) {
-      return const Color(0xFF14532D);
-    }
-    if (_answered && option == _selectedAnswer) {
-      return const Color(0xFF9F231B);
-    }
-    return Theme.of(context).colorScheme.onSurface;
-  }
+  Color optionColor(int n) { if (!answered) return Theme.of(context).colorScheme.surfaceContainerHighest; if (n == question?.answer) return const Color(0xFFD8F3DC); if (n == selected) return const Color(0xFFFFDAD6); return Theme.of(context).colorScheme.surfaceContainerHighest; }
 
   @override
   Widget build(BuildContext context) {
+    applyRecharge();
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-            colors: [
-              Color(0xFFF3EEFF),
-              Color(0xFFF8FAFF),
-              Color(0xFFEAF4FF),
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: _finished
-                    ? _buildResult(scheme)
-                    : !_started
-                        ? _buildWelcome(scheme)
-                        : _buildGame(scheme),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return Scaffold(body: Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFFF3EEFF), Color(0xFFF8FAFF), Color(0xFFEAF4FF)])), child: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Padding(padding: const EdgeInsets.all(20), child: !loaded ? const Center(child: CircularProgressIndicator()) : finished ? resultView(scheme) : playing ? gameView(scheme) : homeView(scheme))))));
   }
 
-  Widget _buildWelcome(ColorScheme scheme) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Container(
-          width: 112,
-          height: 112,
-          decoration: BoxDecoration(
-            color: scheme.primary,
-            borderRadius: BorderRadius.circular(32),
-            boxShadow: [
-              BoxShadow(
-                color: scheme.primary.withOpacity(.22),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: const Icon(
-            Icons.calculate_rounded,
-            size: 62,
-            color: Colors.white,
-          ),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'چالش ریاضی',
-          style: Theme.of(context)
-              .textTheme
-              .headlineLarge
-              ?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'ذهنت را گرم کن و رکوردت را بشکن!',
-          style: Theme.of(context)
-              .textTheme
-              .titleMedium
-              ?.copyWith(color: scheme.onSurfaceVariant),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 36),
-        Card(
-          elevation: 0,
-          color: Colors.white.withOpacity(.85),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'سطح دشواری',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<Difficulty>(
-                  segments: Difficulty.values
-                      .map((d) => ButtonSegment(
-                            value: d,
-                            label: Text(d.label),
-                          ))
-                      .toList(),
-                  selected: {_difficulty},
-                  onSelectionChanged: (value) =>
-                      setState(() => _difficulty = value.first),
-                  showSelectedIcon: false,
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  '۱۰ سؤال • ۲۰ ثانیه برای هر سؤال • امتیاز بیشتر برای پاسخ سریع‌تر',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(height: 1.7),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        SizedBox(
-          width: double.infinity,
-          height: 58,
-          child: FilledButton.icon(
-            onPressed: _startGame,
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text(
-              'شروع بازی',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget homeView(ColorScheme scheme) => ListView(shrinkWrap: true, children: [
+    const SizedBox(height: 16), const Icon(Icons.filter_alt_rounded, size: 72, color: Color(0xFF6750A4)),
+    const Text('FILTER', textAlign: TextAlign.center, style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 3)),
+    const Text('تمرکز کن، سریع جواب بده، رکوردت را بشکن', textAlign: TextAlign.center), const SizedBox(height: 20),
+    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('سلام، $playerName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)), IconButton(onPressed: editName, icon: const Icon(Icons.edit))]), Text('سطح: $level'), const SizedBox(height: 10), Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [stat('امتیاز کل', '$totalScore'), stat('بهترین رکورد', '$bestScore'), stat('بازی‌ها', '$games')]), const Divider(), Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.favorite, color: Colors.red), const SizedBox(width: 6), Text('$lives / $maxLives شانس', style: const TextStyle(fontWeight: FontWeight.bold))]), Text(lives == maxLives ? 'شانس‌ها کامل است' : 'شارژ بعدی: ${rechargeRemaining.inHours.toString().padLeft(2,'0')}:${(rechargeRemaining.inMinutes % 60).toString().padLeft(2,'0')}'), const SizedBox(height: 8), Text('درست: $totalCorrect  •  اشتباه: $totalWrong  •  بهترین متوالی: $bestStreak')]))),
+    const SizedBox(height: 16), Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Text('عملیات ریاضی', style: TextStyle(fontWeight: FontWeight.bold)), Wrap(alignment: WrapAlignment.center, children: ['+','-','×','÷'].map((op) => Padding(padding: const EdgeInsets.all(4), child: FilterChip(label: Text(op), selected: operations.contains(op), onSelected: (v) => setState(() { if (v) operations.add(op); else if (operations.length > 1) operations.remove(op); }))).toList()), const SizedBox(height: 10), const Text('سطح دشواری', style: TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 8), SegmentedButton<Difficulty>(segments: Difficulty.values.map((d) => ButtonSegment(value: d, label: Text(d.label))).toList(), selected: {difficulty}, onSelectionChanged: (v) => setState(() => difficulty = v.first)), const SizedBox(height: 12), const Text('سؤال‌ها نامحدود هستند؛ هر پاسخ اشتباه یا پایان زمان، یک شانس کم می‌کند.', textAlign: TextAlign.center)]))),
+    const SizedBox(height: 12), SizedBox(height: 56, child: FilledButton.icon(onPressed: lives > 0 ? startGame : null, icon: const Icon(Icons.play_arrow), label: const Text('شروع بازی'))),
+    if (lives == 0) const Padding(padding: EdgeInsets.all(8), child: Text('شانس‌ها تمام شده‌اند. با شارژ خودکار هر دو ساعت، ۳ شانس اضافه می‌شود.', textAlign: TextAlign.center, style: TextStyle(color: Colors.red))),
+    const SizedBox(height: 10), const Card(child: ListTile(leading: Icon(Icons.emoji_events_outlined), title: Text('رقابت آنلاین'), subtitle: Text('پس از اتصال سرور مسابقات فعال می‌شود.'))),
+  ]);
 
-  Widget _buildGame(ColorScheme scheme) {
-    final question = _question!;
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton.filledTonal(
-                onPressed: () {
-                  _timer?.cancel();
-                  setState(() {
-                    _started = false;
-                    _finished = false;
-                  });
-                },
-                icon: const Icon(Icons.close_rounded),
-                tooltip: 'خروج',
-              ),
-              Text(
-                'سؤال $_questionNumber از $_totalQuestions',
-                style:
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              Chip(
-                avatar: const Icon(
-                  Icons.star_rounded,
-                  color: Color(0xFFFFB300),
-                ),
-                label: Text('$_score'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: LinearProgressIndicator(
-              value: _questionNumber / _totalQuestions,
-              minHeight: 9,
-              backgroundColor: scheme.surfaceContainerHighest,
-            ),
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: _statCard(
-                  'درست',
-                  '$_correct',
-                  const Color(0xFF16834A),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _statCard(
-                  'نادرست',
-                  '$_wrong',
-                  const Color(0xFFB3261E),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _statCard(
-                  'زمان',
-                  '$_timeLeft ث',
-                  _timeLeft <= 5
-                      ? const Color(0xFFB3261E)
-                      : scheme.primary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 22),
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(28),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: 42,
-                horizontal: 18,
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    'حاصل عبارت زیر چیست؟',
-                    style: TextStyle(
-                      color: scheme.onSurfaceVariant,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    question.text,
-                    textDirection: TextDirection.ltr,
-                    style: const TextStyle(
-                      fontSize: 42,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 22),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: question.options.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 2.25,
-            ),
-            itemBuilder: (context, index) {
-              final option = question.options[index];
-              return Material(
-                color: _optionColor(option),
-                borderRadius: BorderRadius.circular(18),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: _answered ? null : () => _answerQuestion(option),
-                  child: Center(
-                    child: Text(
-                      '$option',
-                      style: TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.bold,
-                        color: _optionTextColor(option),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 52,
-            child: _answered
-                ? FilledButton(
-                    onPressed: _nextQuestion,
-                    child: Text(
-                      _questionNumber == _totalQuestions
-                          ? 'دیدن نتیجه'
-                          : 'سؤال بعدی',
-                    ),
-                  )
-                : Text(
-                    'برای پاسخ، یکی از گزینه‌ها را انتخاب کن.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: scheme.onSurfaceVariant),
-                  ),
-          ),
-          if (_feedback.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              _feedback,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: _selectedAnswer == question.answer
-                    ? const Color(0xFF16834A)
-                    : const Color(0xFF9F231B),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget gameView(ColorScheme scheme) => ListView(shrinkWrap: true, children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [IconButton(onPressed: () { timer?.cancel(); setState(() { playing = false; }); }, icon: const Icon(Icons.close)), Text('سؤال $questionNo', style: const TextStyle(fontWeight: FontWeight.bold)), Chip(label: Text('$score امتیاز'))]), const SizedBox(height: 12), Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('شانس: '), for (var i = 0; i < 15; i++) Icon(Icons.favorite, size: 17, color: i < lives ? Colors.red : scheme.outlineVariant)]), const SizedBox(height: 12), Row(children: [Expanded(child: stat('درست', '$correct')), Expanded(child: stat('اشتباه', '$wrong')), Expanded(child: stat('زمان', '$timeLeft ث'))]), const SizedBox(height: 18), Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 38), child: Text(question!.text, textAlign: TextAlign.center, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 38, fontWeight: FontWeight.w900)))), GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 2.2, children: question!.options.map((n) => FilledButton.tonal(style: FilledButton.styleFrom(backgroundColor: optionColor(n)), onPressed: answered ? null : () => answerQuestion(n), child: Text('$n', style: const TextStyle(fontSize: 22)))).toList()), const SizedBox(height: 12), if (feedback.isNotEmpty) Text(feedback, textAlign: TextAlign.center), if (answered && playing) FilledButton(onPressed: nextQuestion, child: const Text('سؤال بعدی'))]);
 
-  Widget _statCard(String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(.85),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w900,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget resultView(ColorScheme scheme) => Center(child: ListView(shrinkWrap: true, children: [const Icon(Icons.emoji_events, size: 90, color: Color(0xFFFFB300)), const Text('بازی تمام شد', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)), const SizedBox(height: 12), stat('امتیاز این بازی', '$score'), stat('پاسخ صحیح', '$correct'), stat('پاسخ اشتباه', '$wrong'), const SizedBox(height: 16), Text('شانس باقی‌مانده: $lives از $maxLives', textAlign: TextAlign.center), const SizedBox(height: 16), FilledButton(onPressed: lives > 0 ? startGame : null, child: const Text('بازی دوباره')), OutlinedButton(onPressed: () => setState(() => finished = false), child: const Text('صفحه اصلی'))]));
 
-  Widget _buildResult(ColorScheme scheme) {
-    final percentage = ((_correct / _totalQuestions) * 100).round();
-    final message = percentage >= 80
-        ? 'عالی بودی!'
-        : percentage >= 50
-            ? 'آفرین، ادامه بده!'
-            : 'تمرین بیشتر، نتیجه بهتر!';
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(
-          percentage >= 80
-              ? Icons.emoji_events_rounded
-              : Icons.school_rounded,
-          size: 94,
-          color: percentage >= 80
-              ? const Color(0xFFFFB300)
-              : scheme.primary,
-        ),
-        const SizedBox(height: 20),
-        Text(
-          'بازی تمام شد',
-          style: Theme.of(context)
-              .textTheme
-              .headlineMedium
-              ?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 8),
-        Text(message, style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 28),
-        Card(
-          color: Colors.white,
-          elevation: 0,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                Text(
-                  '$_score',
-                  style: TextStyle(
-                    fontSize: 48,
-                    fontWeight: FontWeight.w900,
-                    color: scheme.primary,
-                  ),
-                ),
-                const Text('امتیاز نهایی'),
-                const Divider(height: 28),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _resultStat(
-                      'پاسخ درست',
-                      '$_correct',
-                      const Color(0xFF16834A),
-                    ),
-                    _resultStat(
-                      'پاسخ نادرست',
-                      '$_wrong',
-                      const Color(0xFFB3261E),
-                    ),
-                    _resultStat(
-                      'درصد موفقیت',
-                      '$percentage٪',
-                      scheme.primary,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        SizedBox(
-          width: double.infinity,
-          height: 56,
-          child: FilledButton.icon(
-            onPressed: _startGame,
-            icon: const Icon(Icons.replay_rounded),
-            label: const Text(
-              'بازی دوباره',
-              style: TextStyle(fontSize: 17),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextButton(
-          onPressed: () => setState(() {
-            _finished = false;
-            _started = false;
-          }),
-          child: const Text('بازگشت به صفحه اصلی'),
-        ),
-      ],
-    );
-  }
-
-  Widget _resultStat(String label, String value, Color color) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: color,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(label, style: const TextStyle(fontSize: 12)),
-      ],
-    );
-  }
+  Widget stat(String label, String value) => Padding(padding: const EdgeInsets.all(6), child: Column(children: [Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20)), Text(label, style: const TextStyle(fontSize: 12))]));
 }
