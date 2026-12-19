@@ -17,6 +17,7 @@ jobs:
         with:
           channel: stable
           cache: true
+      - run: flutter create --platforms=android --project-name filter_game .
       - run: flutter --version
       - run: flutter pub get
       - run: flutter analyze --no-pub
