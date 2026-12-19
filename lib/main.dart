@@ -169,7 +169,34 @@ class _FilterHomeState extends State<FilterHome> {
   Widget build(BuildContext context) {
     applyRecharge();
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(body: Container(decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFFF3EEFF), Color(0xFFF8FAFF), Color(0xFFEAF4FF)])), child: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Padding(padding: const EdgeInsets.all(20), child: !loaded ? const Center(child: CircularProgressIndicator()) : finished ? resultView(scheme) : playing ? gameView(scheme) : homeView(scheme))))));
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft,
+            colors: [Color(0xFFF3EEFF), Color(0xFFF8FAFF), Color(0xFFEAF4FF)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: !loaded
+                    ? const Center(child: CircularProgressIndicator())
+                    : finished
+                        ? resultView(scheme)
+                        : playing
+                            ? gameView(scheme)
+                            : homeView(scheme),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget homeView(ColorScheme scheme) => ListView(shrinkWrap: true, children: [
@@ -177,7 +204,50 @@ class _FilterHomeState extends State<FilterHome> {
     const Text('FILTER', textAlign: TextAlign.center, style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 3)),
     const Text('تمرکز کن، سریع جواب بده، رکوردت را بشکن', textAlign: TextAlign.center), const SizedBox(height: 20),
     Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('سلام، $playerName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)), IconButton(onPressed: editName, icon: const Icon(Icons.edit))]), Text('سطح: $level'), const SizedBox(height: 10), Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [stat('امتیاز کل', '$totalScore'), stat('بهترین رکورد', '$bestScore'), stat('بازی‌ها', '$games')]), const Divider(), Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.favorite, color: Colors.red), const SizedBox(width: 6), Text('$lives / $maxLives شانس', style: const TextStyle(fontWeight: FontWeight.bold))]), Text(lives == maxLives ? 'شانس‌ها کامل است' : 'شارژ بعدی: ${rechargeRemaining.inHours.toString().padLeft(2,'0')}:${(rechargeRemaining.inMinutes % 60).toString().padLeft(2,'0')}'), const SizedBox(height: 8), Text('درست: $totalCorrect  •  اشتباه: $totalWrong  •  بهترین متوالی: $bestStreak')]))),
-    const SizedBox(height: 16), Card(child: Padding(padding: const EdgeInsets.all(18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const Text('عملیات ریاضی', style: TextStyle(fontWeight: FontWeight.bold)), Wrap(alignment: WrapAlignment.center, children: ['+','-','×','÷'].map((op) => Padding(padding: const EdgeInsets.all(4), child: FilterChip(label: Text(op), selected: operations.contains(op), onSelected: (v) => setState(() { if (v) operations.add(op); else if (operations.length > 1) operations.remove(op); }))).toList()), const SizedBox(height: 10), const Text('سطح دشواری', style: TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 8), SegmentedButton<Difficulty>(segments: Difficulty.values.map((d) => ButtonSegment(value: d, label: Text(d.label))).toList(), selected: {difficulty}, onSelectionChanged: (v) => setState(() => difficulty = v.first)), const SizedBox(height: 12), const Text('سؤال‌ها نامحدود هستند؛ هر پاسخ اشتباه یا پایان زمان، یک شانس کم می‌کند.', textAlign: TextAlign.center)]))),
+    const SizedBox(height: 16),
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('عملیات ریاضی', style: TextStyle(fontWeight: FontWeight.bold)),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: ['+', '-', '×', '÷'].map((op) {
+                return Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: FilterChip(
+                    label: Text(op),
+                    selected: operations.contains(op),
+                    onSelected: (v) => setState(() {
+                      if (v) {
+                        operations.add(op);
+                      } else if (operations.length > 1) {
+                        operations.remove(op);
+                      }
+                    }),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            const Text('سطح دشواری', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            SegmentedButton<Difficulty>(
+              segments: Difficulty.values.map((d) => ButtonSegment(value: d, label: Text(d.label))).toList(),
+              selected: {difficulty},
+              onSelectionChanged: (v) => setState(() => difficulty = v.first),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'سؤال‌ها نامحدود هستند؛ هر پاسخ اشتباه یا پایان زمان، یک شانس کم می‌کند.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    ),
     const SizedBox(height: 12), SizedBox(height: 56, child: FilledButton.icon(onPressed: lives > 0 ? startGame : null, icon: const Icon(Icons.play_arrow), label: const Text('شروع بازی'))),
     if (lives == 0) const Padding(padding: EdgeInsets.all(8), child: Text('شانس‌ها تمام شده‌اند. با شارژ خودکار هر دو ساعت، ۳ شانس اضافه می‌شود.', textAlign: TextAlign.center, style: TextStyle(color: Colors.red))),
     const SizedBox(height: 10), const Card(child: ListTile(leading: Icon(Icons.emoji_events_outlined), title: Text('رقابت آنلاین'), subtitle: Text('پس از اتصال سرور مسابقات فعال می‌شود.'))),
