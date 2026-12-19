@@ -23,7 +23,7 @@ class _CompetitionPlayState extends State<CompetitionPlay>{
  void answer(int? value){if(answered||q==null||finished)return;timer?.cancel();final ok=value==q!.answer;final elapsed=seconds-left;final remaining=max(0,left);int delta=0;
  if(widget.stage==2){if(!ok&&value!=null)delta=200-((elapsed*100)~/seconds);}
  else if(widget.stage==3){delta=ok?100+((remaining*100)~/seconds):-400;}
- else if(ok){delta=100;}
+ else if(ok){delta=100+((left*100)~/seconds);}
  setState((){answered=true;selected=value;score+=delta;if(ok){correct++;}else{wrong++;}});
  if(index==count){Future.delayed(const Duration(milliseconds:700),(){if(mounted)finish();});}
  }
